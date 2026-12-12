@@ -24,7 +24,7 @@ import numpy as np
 from girdiler import kadikoy_asbest, kur as mahalle_tablosu
 from izgara import kur as izgara_kur
 from meteoroloji import calisma_saati, frekans_tablosu, yukle as meteo_yukle
-from ortak import CIKTI, GIRDI, oku_csv, yaz_csv
+from ortak import CIKTI, GIRDI, RAW, oku_csv, yaz_csv
 from yayilim import kisa_sure_aktarim, tek_yikim_profili, uzun_donem_aktarim
 
 AS = kadikoy_asbest()
@@ -104,21 +104,38 @@ def derisim(D, Q, ozel=None):
     return c_calisma, c_calisma * CALISMA_PAYI
 
 
+def _frekans_csv(dosya: str) -> list[dict]:
+    return [{
+        "sektor": int(r["sektor"]),
+        "yon_derece": float(r["yon_derece"]),
+        "hiz_ms": float(r["hiz_ms"]),
+        "kararlilik": r["kararlilik"],
+        "karisim_m": float(r["karisim_m"]),
+        "frekans": float(r["frekans"]),
+    } for r in oku_csv(GIRDI / dosya)]
+
+
 def aktarimlar(yeniden=False):
     """Aktarım matrislerini hesaplar ya da önbellekten okur."""
     iz, kad_adlari, kom, kom_adlari, atlanan = izgara_kur()
     kaynak_adlari = kad_adlari + kom_adlari
-    m = meteo_yukle()
-    cal = np.array([calisma_saati(t) for t in m["zaman"]])
-    kis = cal & np.array([t.month in (12, 1, 2) for t in m["zaman"]])
-    yaz = cal & np.array([t.month in (6, 7, 8) for t in m["zaman"]])
+    if (RAW / "meteo" / "era5_kadikoy_2015_2024.json").exists():
+        m = meteo_yukle()
+        cal = np.array([calisma_saati(t) for t in m["zaman"]])
+        kis = cal & np.array([t.month in (12, 1, 2) for t in m["zaman"]])
+        yaz = cal & np.array([t.month in (6, 7, 8) for t in m["zaman"]])
+        f_cal, f_kis, f_yaz = frekans_tablosu(m, cal), frekans_tablosu(m, kis), frekans_tablosu(m, yaz)
+    else:
+        f_cal = _frekans_csv("meteo_frekans_calisma.csv")
+        f_kis = _frekans_csv("meteo_frekans_kis.csv")
+        f_yaz = _frekans_csv("meteo_frekans_yaz.csv")
     tanim = {
-        "temel": dict(frek=frekans_tablosu(m, cal)),
-        "kis": dict(frek=frekans_tablosu(m, kis)),
-        "yaz": dict(frek=frekans_tablosu(m, yaz)),
-        "kentsel_kararlilik": dict(frek=frekans_tablosu(m, cal), kentsel_kararlilik=True),
-        "h2": dict(frek=frekans_tablosu(m, cal), h=2.0),
-        "h15": dict(frek=frekans_tablosu(m, cal), h=15.0),
+        "temel": dict(frek=f_cal),
+        "kis": dict(frek=f_kis),
+        "yaz": dict(frek=f_yaz),
+        "kentsel_kararlilik": dict(frek=f_cal, kentsel_kararlilik=True),
+        "h2": dict(frek=f_cal, h=2.0),
+        "h15": dict(frek=f_cal, h=15.0),
     }
     sakin = [{"sektor": s, "hiz_ms": 1.0, "kararlilik": "D", "karisim_m": 275.0, "frekans": 1 / 36} for s in range(36)]
     D = {}

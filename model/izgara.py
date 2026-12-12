@@ -16,7 +16,7 @@ from shapely import wkt
 from shapely.geometry import shape
 from shapely.ops import transform, unary_union
 
-from ortak import GIRDI, RAW, anahtar, oku_csv, sayi, tr_baslik, yaz_csv
+from ortak import GIRDI, KOK, RAW, anahtar, oku_csv, sayi, tr_baslik, yaz_csv
 from yayilim import Izgara
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -39,8 +39,11 @@ def komsular(kad_birlesik, yaricap=2500.0) -> list[dict]:
             feats.append(dec.raw_decode(s, m.start())[0])
         except Exception:
             pass
+    ibb_yol = RAW / "ibb" / "deprem_senaryosu_analiz_sonuclari.csv"
+    if not ibb_yol.exists():
+        ibb_yol = KOK / "veri" / "dogrulanmis" / "ibb_deprem_senaryosu_mw75_mahalle.csv"
     ibb = {}
-    for r in oku_csv(RAW / "ibb" / "deprem_senaryosu_analiz_sonuclari.csv"):
+    for r in oku_csv(ibb_yol):
         ibb.setdefault(anahtar(r["mahalle_adi"]).replace(" ", ""), []).append(r)
     to_tm30 = Transformer.from_crs("EPSG:4326", "EPSG:5254", always_xy=True).transform
     out, atlanan = [], []

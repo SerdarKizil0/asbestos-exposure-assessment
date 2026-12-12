@@ -20,7 +20,7 @@ from openpyxl.workbook.defined_name import DefinedName
 
 from girdiler import kadikoy_asbest, kur as mahalle_tablosu
 from model import CALISMA_PAYI, CALISMA_SAATI_AY, P, aktarimlar
-from ortak import CIKTI, GIRDI, RAW
+from ortak import CIKTI, GIRDI, KOK, RAW, oku_csv
 
 F = "Arial"
 MAVI = Font(name=F, size=10, color="0000FF")
@@ -527,9 +527,16 @@ def tek_yikim(ws):
 
 def kaynaklar(ws):
     baslik_satiri(ws, 1, ["Veri / kaynak", "Ne için", "Bağlantı", "Erişim (UTC)", "Lisans / not"], [44, 40, 70, 22, 50])
-    ibb = json.load(open(RAW / "ibb" / "deprem_senaryosu_analiz_sonuclari.meta.json"))
-    era = json.load(open(RAW / "meteo" / "era5_kadikoy_2015_2024.meta.json"))
-    kad = {d["dosya"]: d for d in json.load(open(RAW / "kadikoy" / "model" / "indirilenler.json"))}
+    kcsv = {r["kaynak_id"]: r for r in oku_csv(KOK / "kaynaklar.csv")}
+    def _meta(yol, kid, varsayilan_lisans=""):
+        if yol.exists():
+            return json.load(open(yol))
+        r = kcsv.get(kid, {})
+        return {"url": r.get("url", ""), "erisim": r.get("erisim_tarihi", ""), "sha256": r.get("sha256", ""), "lisans": r.get("lisans", varsayilan_lisans)}
+    ibb = _meta(RAW / "ibb" / "deprem_senaryosu_analiz_sonuclari.meta.json", "ibb_senaryo_csv")
+    era = _meta(RAW / "meteo" / "era5_kadikoy_2015_2024.meta.json", "era5_openmeteo", "CC BY 4.0: Copernicus C3S (Hersbach ve ark. 2020), Open-Meteo.com")
+    kad_yol = RAW / "kadikoy" / "model" / "indirilenler.json"
+    kad = {d["dosya"]: d for d in json.load(open(kad_yol))} if kad_yol.exists() else {}
     satirlar = [
         ("İBB Açık Veri — Deprem Senaryosu Analiz Sonuçları (İBB/KOERİ 2019, Mw 7,5)", "Mahalle bazında hasarlı bina, geçici barınma", ibb["url"], ibb["erisim"], f"İBB Açık Veri Lisansı; SHA-256 {ibb['sha256'][:16]}…"),
         ("Kadıköy Açık Veri — Asbest Verileri 2015-2025", "Asbest olasılığı, bina başına malzeme", "https://acikveri.kadikoy.bel.tr/dataset/asbest-verileri", "2026-10-13", "Kadıköy Belediyesi açık veri"),
@@ -539,8 +546,9 @@ def kaynaklar(ws):
                   ("65-uzeri-nufusun-mahalle-dagilimlari.csv", "2024 65 yaş üstü"), ("yapim-yillarina-gore-binalarin-mekansal-dagilimi.csv", "Bina yapım yılı 2021"),
                   ("mahalle-afet-toplanma-alanlari-miktari.csv", "Afet toplanma alanları"), ("kat-sayisina-gore-binalarin-mekansal-dagilimi.csv", "Kat sayısı 2021"),
                   ("insaat-turlerine-gore-binalarin-mekansal-dagilimi.csv", "İnşaat türü 2021"), ("mahalle-bazinda-konut-isyeri-dagilimi.csv", "Konut-işyeri 2022")):
-        d = kad[f]
-        satirlar.append((f"Kadıköy Açık Veri — {f}", ne, d["url"], d["erisim"], f"SHA-256 {d['sha256'][:16]}…"))
+        d = kad.get(f, {"url": "https://acikveri.kadikoy.bel.tr/", "erisim": "2026-10-13", "sha256": ""})
+        not_s = f"SHA-256 {d['sha256'][:16]}…" if d.get("sha256") else "Kadıköy Belediyesi Açık Veri (CC BY 4.0)"
+        satirlar.append((f"Kadıköy Açık Veri — {f}", ne, d["url"], d["erisim"], not_s))
     satirlar += [
         ("ERA5 saatlik (Open-Meteo Historical Weather API)", "Rüzgâr, ışınım, bulut, yağış, karışım yüksekliği 2015-2024", era["url"], era["erisim"], era["lisans"] + ". Not: open-meteo.com robots.txt tüm yolları kapatıyor; belgelenmiş ücretsiz API olduğu için tek istek istisnası yapıldı (README)."),
         ("OSM mahalle sınırları (sahircansurmeli/istanbul-geojson, commit c9bf151)", "Kadıköy poligonlarına ad vermek (IoU ≥ 0,945) ve komşu mahalleler", "https://github.com/sahircansurmeli/istanbul-geojson", "2026-10-13", "© OpenStreetMap katkıcıları, ODbL 1.0"),

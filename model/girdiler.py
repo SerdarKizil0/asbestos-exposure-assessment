@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import math
 
-from ortak import GIRDI, RAW, anahtar, oku_csv, sayi, yaz_csv
+from ortak import GIRDI, KOK, RAW, anahtar, oku_csv, sayi, yaz_csv
 
 M = RAW / "kadikoy" / "model"
+_METIN_ALANLAR = {"mahalle", "anahtar", "uavt"}
 
 
 def tablo(yol, ad_sutunu, alanlar, ayrac=None):
@@ -25,9 +26,16 @@ def tablo(yol, ad_sutunu, alanlar, ayrac=None):
 
 
 def kur() -> list[dict]:
+    ibb_yol = RAW / "ibb" / "deprem_senaryosu_analiz_sonuclari.csv"
+    if not ibb_yol.exists() or not (M / "mahalle-nufuslarinin-cinsiyete-gore-dagilimi.csv").exists():
+        # Ham dosyalar yoksa depodaki doğrulanmış girdi tablosundan oku
+        satirlar = []
+        for r in oku_csv(GIRDI / "mahalle_girdileri.csv"):
+            satirlar.append({k: (v if k in _METIN_ALANLAR else float(v)) for k, v in r.items()})
+        return satirlar
     geo = {anahtar(r["mahalle"]): r for r in oku_csv(GIRDI / "mahalle_geometri.csv")}
     ibb = {}
-    for r in oku_csv(RAW / "ibb" / "deprem_senaryosu_analiz_sonuclari.csv"):
+    for r in oku_csv(ibb_yol):
         if anahtar(r["ilce_adi"]) == "kadikoy":
             ibb[anahtar(r["mahalle_adi"])] = {
                 "hasar_cok_agir": sayi(r["cok_agir_hasarli_bina_sayisi"]),
@@ -90,18 +98,30 @@ def kur() -> list[dict]:
 
 def kadikoy_asbest() -> dict:
     """Kadıköy açık veri asbest serisi: yıllar, denetim, tespit, ton."""
-    rows = oku_csv(RAW / "kadikoy" / "asbest_verileri.csv")
-    yillar = [c for c in rows[0] if c.strip().isdigit()]
-    seri = {}
-    for r in rows:
-        ad = r[list(r.keys())[0]]
-        seri[ad] = [sayi(r[y]) for y in yillar]
-    den = seri["Denetlenen İnşaat Sahası Sayısı"]
-    tes = seri["Asbest Tespit Edilen Bina Sayısı"]
-    ton = seri["Bertaraf Edilen Asbest Atığı Miktarı (ton)"]
+    ham_yol = RAW / "kadikoy" / "asbest_verileri.csv"
+    if ham_yol.exists():
+        rows = oku_csv(ham_yol)
+        yillar = [c for c in rows[0] if c.strip().isdigit()]
+        seri = {}
+        for r in rows:
+            ad = r[list(r.keys())[0]]
+            seri[ad] = [sayi(r[y]) for y in yillar]
+        den = seri["Denetlenen İnşaat Sahası Sayısı"]
+        tes = seri["Asbest Tespit Edilen Bina Sayısı"]
+        ton = seri["Bertaraf Edilen Asbest Atığı Miktarı (ton)"]
+        yillar_int = [int(y) for y in yillar]
+    else:
+        by_yil = {}
+        for r in oku_csv(KOK / "veri" / "dogrulanmis" / "veri_noktalari.csv"):
+            if r.get("ilce") == "Kadıköy" and "asbest_verileri" in r.get("kaynak_url", ""):
+                by_yil.setdefault(int(r["yil"]), {})[r["gosterge"]] = float(r["deger"])
+        yillar_int = sorted(by_yil)
+        den = [by_yil[y]["denetlenen inşaat sahası"] for y in yillar_int]
+        tes = [by_yil[y]["asbest tespit edilen bina"] for y in yillar_int]
+        ton = [by_yil[y]["bertaraf edilen asbest atığı"] for y in yillar_int]
     oran = [t / d for t, d in zip(tes, den)]
     kg_bina = [1000 * a / b for a, b in zip(ton, tes)]
-    return {"yillar": [int(y) for y in yillar], "denetim": den, "tespit": tes, "ton": ton,
+    return {"yillar": yillar_int, "denetim": den, "tespit": tes, "ton": ton,
             "oran": oran, "kg_bina": kg_bina,
             "oran_havuz": sum(tes) / sum(den), "kg_bina_havuz": 1000 * sum(ton) / sum(tes),
             "oran_min": min(oran), "oran_max": max(oran), "kg_bina_min": min(kg_bina), "kg_bina_max": max(kg_bina)}
